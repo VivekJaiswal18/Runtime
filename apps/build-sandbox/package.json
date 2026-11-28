@@ -1,0 +1,20 @@
+{
+  "name": "build-sandbox",
+  "version": "1.0.0",
+  "description": "",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "dev": "pnpm build && node dist/index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@types/node": "^22.15.3",
+    "typescript": "^7.0.2",
+    "@repo/kafka":"workspace:*"
+  }
+}
