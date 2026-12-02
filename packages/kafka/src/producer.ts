@@ -17,6 +17,20 @@ type BuildLogPayload = {
     type?: string,
 }
 
+type FixJobPayload = {
+  jobId: string,
+  deploymentId: string,
+  commitHash: string, 
+  diff: string,
+  CONFIG: string, 
+  githubToken: string, 
+  execToken: string
+}
+
+type SanboxConfigPayload = {
+    jobId: string,
+    sandboxIP: string
+}
 const getProducer = async () => {
   if (producerInstance) return producerInstance;
   
@@ -50,6 +64,31 @@ export const publishBuildLog = async ({jobId, log, type = "log"}: BuildLogPayloa
   });
 };
 
+export const publishFixJob = async ({jobId, deploymentId, commitHash, diff, CONFIG, githubToken, execToken}: FixJobPayload) =>{
+  const producer = await getProducer()
+
+  await producer.send({
+    topic: TOPICS.FIX_JOB,
+    messages:[{
+      key: jobId,
+      value: deploymentId
+    }]
+  })
+}
+
 export const disconnectProducer = async () => {
   if (producerInstance) await producerInstance.disconnect();
 };
+
+export const publishSanboxConfig = async (jobId: string, sandboxIP: string) =>{
+  const producer = await getProducer();
+  await producer.send({
+    topic: TOPICS.SANDBOX_CONFIG,
+    messages:[
+      {
+        key: jobId,
+        value: sandboxIP
+      }
+    ]
+  })
+}

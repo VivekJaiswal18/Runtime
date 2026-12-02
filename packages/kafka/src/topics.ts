@@ -1,9 +1,13 @@
 interface Topics{
     BUILD_JOB: string,
-    BUILD_LOG: string
+    BUILD_LOG: string,
+    FIX_JOB: string,
+    SANDBOX_CONFIG: string,
 }
 
 export const TOPICS: Topics = {
     BUILD_JOB: "build-jobs",
-    BUILD_LOG: "build-logs"
+    BUILD_LOG: "build-logs",
+    FIX_JOB: "fix-jobs",
+    SANDBOX_CONFIG: "sandbox-config",
 };

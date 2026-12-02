@@ -4,6 +4,8 @@ import { TOPICS } from "./topics";
 
 const consumerInstance = new Map<string, Consumer>();
 
+// export type build_status = "failed" | "built"
+export type build_status = "built" | "failed"
 
 const getConsumer = async (groupId: string): Promise<Consumer> => {
     if (consumerInstance.has(groupId)) return consumerInstance.get(groupId)!;
@@ -39,7 +41,7 @@ export const startBuildJobConsumer = async (onJob: (jobId: string, repoUrl: stri
     })
 }
 
-export const startAiConsumer = async (onBuildComplete: (jobId: string, logs: string[])=> void) =>{
+export const startAiConsumer = async (onBuildComplete: (jobId: string, logs: string[], status: build_status)=> Promise<void>) =>{
 // export const startAiConsumer = async (onBuildComplete: (jobId: number, logs: string[])=> void) =>{
   const consumer = await getConsumer("ai-consumer")
   await consumer.subscribe({topic: TOPICS.BUILD_LOG, fromBeginning: false})
@@ -48,17 +50,24 @@ export const startAiConsumer = async (onBuildComplete: (jobId: string, logs: str
     eachMessage: async ({message}: EachMessagePayload)=>{
       const {jobId, log, type} = JSON.parse(message.value?.toString() || '{}')
 
+      if(!jobId || typeof log !== "string") return
+
       if (!logsBuffer.get(jobId)) logsBuffer.set(jobId, []);
 
-      if (type === 'log'){
+      let logs = logsBuffer.get(jobId) || [];
+      if(type === "log"){
         logsBuffer.get(jobId)?.push(log)
-      };
-
-      if (type === 'done'){
-        let logs = logsBuffer.get(jobId) || [];
-        onBuildComplete(jobId, logs);
-        logsBuffer.delete(jobId);
-      };
+      }
+      if(type === "error"){
+        logsBuffer.get(jobId)?.push(log)
+        await onBuildComplete(jobId, logs, "failed")
+        logsBuffer.delete(jobId)
+      }
+      if(type === "done"){
+        logsBuffer.get(jobId)?.push(log)
+        await onBuildComplete(jobId, logs, "built")
+        logsBuffer.delete(jobId)
+      }
     }
   });
 }
@@ -84,3 +93,24 @@ export const startDBJobConsumer = async (onBuildJob: (jobId: string, name: strin
     }
   });
 };
+
+export const startFixJobConsumer = async(onFixJob: (jobId: string, deplopymentId: number, commitHash: string, diff: string, CONFIG: string, githubToken: string, execToken: string)=>void)=>{
+    const consumer = await getConsumer("fix-job-consumer");
+    await consumer.subscribe({topic: TOPICS.FIX_JOB, fromBeginning: false})
+    await consumer.run({
+      eachMessage: async ({message}: EachMessagePayload) =>{
+        const {jobId, deploymentId, commitHash, diff, CONFIG, githubToken, execToken} = JSON.parse(message.value?.toString() || '{}')
+        if (jobId && deploymentId) onFixJob(jobId, deploymentId,  commitHash, diff, CONFIG, githubToken, execToken)
+      }
+    });
+}
+
+export const SanboxConfigConsumer = async (onSanboxConfig: (jobId: string, sandboxIP: string) => void) =>{
+  const consumer = await getConsumer("sandbox-config")
+  await consumer.run({
+    eachMessage: async({message}: EachMessagePayload) =>{
+      const {jobId, sandboxIP} = JSON.parse(message.value?.toString() || '{}')
+      if(jobId && sandboxIP) onSanboxConfig(jobId, sandboxIP)
+    }
+  })
+}
