@@ -1,6 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import { diff } from "util";
 import {z} from "zod";
+import { clip, ctxOf, toRegex } from "./searchLog";
 
 const diffSchema = z.object({
     deployment_id: z.number().int(),
@@ -29,9 +30,9 @@ interface FileDiff {
 }
 
 function parseDiff(diff: string): FileDiff[] {
-  return diff.split(/^diff --git /m).slice(1).map((chunk) => {
-    const [head, ...rest] = chunk.split("\n");
-    const path = head!.match(/ b\/(.+)$/)?.[1] ?? head;
+    return diff.split(/^diff --git /m).slice(1).map((chunk) => {
+    const [head = "", ...rest] = chunk.split("\n");
+    const path = head.match(/ b\/(.+)$/)?.[1] ?? head;
     const [, ...hunks] = rest.join("\n").split(/^(?=@@ )/m); // first part is file header
     const lines = hunks.flatMap((h) => h.split("\n"));
     return {
