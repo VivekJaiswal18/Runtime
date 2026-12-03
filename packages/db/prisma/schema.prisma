@@ -46,7 +46,6 @@ model Deployment {
 
 model Fix {
   id               Int    @id   @default(autoincrement())
-  projectId        Int
   deploymentId     Int
   fixSummary       String
   commitHash       String

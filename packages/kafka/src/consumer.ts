@@ -105,8 +105,9 @@ export const startFixJobConsumer = async(onFixJob: (jobId: string, deplopymentId
     });
 }
 
-export const SanboxConfigConsumer = async (onSanboxConfig: (jobId: string, sandboxIP: string) => void) =>{
+export const SandboxConfigConsumer = async (onSanboxConfig: (jobId: string, sandboxIP: string) => void) =>{
   const consumer = await getConsumer("sandbox-config")
+  await consumer.subscribe({topic: TOPICS.SANDBOX_CONFIG, fromBeginning: false})
   await consumer.run({
     eachMessage: async({message}: EachMessagePayload) =>{
       const {jobId, sandboxIP} = JSON.parse(message.value?.toString() || '{}')

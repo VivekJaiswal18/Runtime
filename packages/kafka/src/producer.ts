@@ -71,7 +71,13 @@ export const publishFixJob = async ({jobId, deploymentId, commitHash, diff, CONF
     topic: TOPICS.FIX_JOB,
     messages:[{
       key: jobId,
-      value: deploymentId
+      value: JSON.stringify({
+        deploymentId,
+        commitHash, 
+        diff, 
+        CONFIG, 
+        githubToken, 
+        execToken})
     }]
   })
 }
