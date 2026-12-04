@@ -30,7 +30,7 @@ const serial = <T,>(fn: () => Promise<T>): Promise<T> => {
 
 export const ExecRequest = z.discriminatedUnion("op",[
     z.object({op: z.literal("readFile"), path: z.string(), start: z.number().int().optional(), end: z.number().int().optional()}),
-    z.object({op: z.literal("applyFix"), }),
+    z.object({op: z.literal("applyFix"), diff: z.string()}),
     z.object({op: z.literal("grep"), pattern: z.string()}),
     z.object({op: z.literal("testPatch"), diff: z.string()}),
     z.object({op: z.literal("commitPR")}),
@@ -69,7 +69,6 @@ app.post("/exec", async(req, res)=>{
             }
             case "getPatch": {
                 return getPatch();
-                // return JSON.stringify(patch)
             }
         }})
         

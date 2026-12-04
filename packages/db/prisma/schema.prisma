@@ -47,10 +47,15 @@ model Deployment {
 model Fix {
   id               Int    @id   @default(autoincrement())
   deploymentId     Int
+  jobId            Int
   fixSummary       String
   commitHash       String
   linesChanged     String
   fixDiff          String
+  gitDiff          String
+  buildSummary     String
+  BuildLogs        String
+  parsedErrors     String?
   fixCount         Int          @default(0)
   attemptCount     Int          @default(0)
   createdAt        DateTime     @default(now())

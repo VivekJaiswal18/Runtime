@@ -6,7 +6,8 @@
   "types": "./dist/index.d.ts",
   "module": "commonjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "tsc -b",
+    "dev": "pnpm build && node dist/index.js"
   },
   "keywords": [],
   "author": "",
