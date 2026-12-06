@@ -1,7 +1,9 @@
-import {startBuildJobConsumer} from "@repo/kafka";
-import {ECSClient, LaunchType, RunTaskCommand} from "@aws-sdk/client-ecs";
+import {publishSanboxConfig, startBuildJobConsumer, startFixJobConsumer} from "@repo/kafka";
+import {DescribeTasksCommand, ECSClient, ECSManagedResources$, LaunchType, RunTaskCommand, waitUntilTasksRunning, type RunTaskCommandInput, type RunTaskCommandOutput} from "@aws-sdk/client-ecs";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, JournalTableConfigurationUpdates$, GetObjectAclCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import {prisma} from "@repo/db" 
+import { createHmac } from "crypto";
 
 const ecs = new ECSClient({
     region: process.env.REGION!
@@ -12,7 +14,7 @@ region: process.env.S3_REGION!
 })
 
 startBuildJobConsumer(async(jobId, repoUrl, branch)=>{
-    const presignedUrl = await getPresignedUrl(jobId)
+    const presignedUrl = await getPresignedUrlZip(jobId)
     const response =     await ecs.send(
         new RunTaskCommand({
             cluster: process.env.CLUSTER,
@@ -58,8 +60,110 @@ startBuildJobConsumer(async(jobId, repoUrl, branch)=>{
         console.log(response.$metadata)
     }
 })
+let response: RunTaskCommandOutput;
+startFixJobConsumer(async(jobId, deploymentId, commitSha, diff, CONFIG)=>{
+    const preSignedUrlCheckout = await getPresignedUrlCheckout(jobId);
+    const presignedUrlFixedCommit = await getPresignedUrlFixedCommit(jobId);
+    const execToken = getExecToken(jobId)
+    // if(diff.ok) diff.text()
+    const buildLogs = await prisma.deployment.findUnique({
+        where:{
+            id: deploymentId
+        }
+    })
+    response = await ecs.send(
+    // const response = await ecs.send(
+        new RunTaskCommand({
+            cluster: process.env.CLUSTER,
+            taskDefinition: process.env.BUILD_TASK_DEFINITION,
+            launchType: process.env.LAUNCH_TYPE as LaunchType,
+            networkConfiguration:{
+                awsvpcConfiguration: {
+                    subnets: process.env.SUBNET!.split(","),
+                    securityGroups: process.env.SECURITY_GROUPS!.split(","),
+                    // securityGroups: [process.env.SECURITY_GROUPS!],
+                    assignPublicIp: "DISABLED",
+                }
+            },
+            overrides: {
+                containerOverrides:[{
+                    name: "build-runner-task-config-container-1-fargate",
+                    environment: [
+                        {
+                            name: "JOB_ID",
+                            value: jobId,
+                        },
+                        {
+                            name: "CHECKOUT_PRESIGNED_URL",
+                            value: preSignedUrlCheckout,
+                        },
+                        {
+                            name: "DIFF",
+                            value: diff,
+                        },
+                        {
+                            name: "DEPLOYMENT_ID",
+                            value: String(deploymentId)
+                        },
+                        {
+                            name: "EXEC_TOKEN",
+                            value: execToken
+                        },
+                        {
+                            name: "COMMIT_SHA",
+                            value: commitSha
+                        },
+                        {
+                            name: "BUILD_LOGS",
+                            value: buildLogs?.logs,
+                        },
+                        {
+                            name: "CONFIG",
+                            value: CONFIG,
+                        },
+                        {
+                            name: "PRESIGNED_URL_FIXED_COMMIT",
+                            value: presignedUrlFixedCommit
+                        }
+                    ],
+                }],
+            },
+        })
+    
+    )
+    if (response.failures?.length){
+        console.error(response.failures)
+    }
+    // else{
+    //     console.log(response.$metadata)
+    // }
+    const taskArn = response!.tasks?.[0]?.taskArn;
+    if(!taskArn) throw new Error("ECS Task did not return ARN")
+    
+        await waitUntilTasksRunning(
+            {client: ecs, maxWaitTime: 120},
+            {cluster: process.env.CLUSTER!, tasks: [taskArn]}
+        )
+        const described = await ecs.send(
+            new DescribeTasksCommand({
+                cluster: process.env.CLUSTER!,
+                tasks: [taskArn],
+            })
+        )
+    
+        const task = described.tasks?.[0];
+        const sandboxIP = task?.attachments
+        ?.find((attachment) => attachment.type === "ElasticNetworkInterface")
+        ?.details?.find((detail) => detail.name === "privateIPv4Address")
+        ?.value;
+    
+        if (!sandboxIP) throw new Error("Could not get the sandbox task's private IP");
+    
+        // const sandboxUrl = `http://${sandboxIP}:8080`;
+        await publishSanboxConfig({jobId, sandboxIP})
+})
 
-async function getPresignedUrl(jobId: string){
+async function getPresignedUrlZip(jobId: string){
     const command = new PutObjectCommand({
         Bucket: process.env.BUCKET,
         Key: `artifacts/${jobId}/dist.zip`,
@@ -76,4 +180,44 @@ async function getPresignedUrl(jobId: string){
 
     return url
 
+}
+
+async function getPresignedUrlCheckout(jobId: string){
+    const command = new GetObjectCommand({
+        Bucket: process.env.CHECKOUT_BUCKET,
+        Key: `failedCheckout/${jobId}/checkout.zip`,
+        // ContentType: ""
+    })
+
+    const url = await getSignedUrl(
+        s3Client,
+        command,
+        {
+            expiresIn: 300
+        }
+    )
+
+    return url
+}
+async function getPresignedUrlFixedCommit(jobId: string){
+    const command = new PutObjectCommand({
+        Bucket: process.env.CHECKOUT_BUCKET,
+        Key: `fixedCommit/${jobId}/`,
+        ContentType: ""
+    })
+
+    const url = await getSignedUrl(
+        s3Client,
+        command,
+        {
+            expiresIn: 300
+        }
+    )
+
+    return url
+}
+
+const getExecToken = (jobId: string) =>{
+    const token = createHmac("sha256", process.env.EXEC_TOKEN_SECRET!).update(`exec:${jobId}`).digest("hex")
+    return token
 }
