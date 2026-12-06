@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Fix" ALTER COLUMN "jobId" SET DATA TYPE TEXT;

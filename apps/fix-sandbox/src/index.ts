@@ -52,10 +52,13 @@ app.post("/exec", async(req, res)=>{
             switch(exec.op){
             case "readFile": {
                 const lines = (await fs.readFile(await safePath(exec.path), "utf8")).split("\n");
-                return res.json({ out: lines.slice((exec.start ?? 1) - 1, exec.end ?? 200).join("\n").slice(0, 8000) })
+                return { out: lines.slice((exec.start ?? 1) - 1, exec.end ?? 200).join("\n").slice(0, 8000) }
+                // return res.json({ out: lines.slice((exec.start ?? 1) - 1, exec.end ?? 200).join("\n").slice(0, 8000) })
             }
             case "applyFix": {
-                return applyFix(exec.diff)
+                const result = await applyFix(exec.diff)
+                return {result: result}
+                // return res.status(200).json({result: result})
             }
             case "grep": {
                  const r = await runUntrustedArgs(
@@ -63,14 +66,19 @@ app.post("/exec", async(req, res)=>{
             ["grep", "-nIE", "-e", exec.pattern, "--", ".", ":(exclude,glob)**/.env*"],
             { timeoutMs: 10_000, maxBytes: 200_000 },
           );
-          if (r.code === 1) return { out: "no matches" };
+          if (r.code === 1) return res.json({ out: "no matches" });
           if (r.code !== 0) throw new Error(r.stderr.slice(0, 500));
-          return { out: r.stdout.split("\n").slice(0, 60).join("\n").slice(0, 8000) };
+          const result =  { out: r.stdout.split("\n").slice(0, 60).join("\n").slice(0, 8000) };
+          return {result : result}
+        //   return res.json({result : result})
             }
             case "getPatch": {
-                return getPatch();
+                return await getPatch();
+                // return res.json({result: result})
             }
-        }})
+        }});
+
+        return res.json(result)
         
     }
     catch(error){

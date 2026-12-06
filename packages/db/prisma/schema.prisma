@@ -47,7 +47,7 @@ model Deployment {
 model Fix {
   id               Int    @id   @default(autoincrement())
   deploymentId     Int
-  jobId            Int
+  jobId            String       @unique
   fixSummary       String
   commitHash       String
   linesChanged     String
