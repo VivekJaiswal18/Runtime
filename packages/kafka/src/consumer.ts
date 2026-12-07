@@ -72,46 +72,46 @@ export const startAiConsumer = async (onBuildComplete: (jobId: string, logs: str
   });
 }
 
-export const startDBLogConsumer = async (onBuildLog: (jobId: string, logs: string)=> void) =>{
+export const startDBLogConsumer = async (onBuildLog: (jobId: string, logs: string)=> Promise<void>) =>{
   const consumer = await getConsumer("db-log-consumer");
   await consumer.subscribe({topic: TOPICS.BUILD_LOG, fromBeginning: false});
   await consumer.run({
     eachMessage: async ({ message }: EachMessagePayload) =>{
       const {jobId, log} = JSON.parse(message.value?.toString() || '{}')
-      if (jobId) onBuildLog(jobId, log)
+      if (jobId) await onBuildLog(jobId, log)
     }
   });
 };
 
-export const startDBJobConsumer = async (onBuildJob: (jobId: string, name: string, repoUrl: string, branch: string) => void) =>{
+export const startDBJobConsumer = async (onBuildJob: (jobId: string, name: string, repoUrl: string, branch: string) => Promise<void>) =>{
   const consumer = await getConsumer("db-job-consumer");
   await consumer.subscribe({topic: TOPICS.BUILD_JOB, fromBeginning: false});
   await consumer.run({
     eachMessage: async ({message}: EachMessagePayload) => {
       const {jobId, name, repoUrl, branch} = JSON.parse(message.value?.toString() || '{}')
-      if (jobId) onBuildJob(jobId, name, repoUrl, branch)
+      if (jobId) await onBuildJob(jobId, name, repoUrl, branch)
     }
   });
 };
 
-export const startFixJobConsumer = async(onFixJob: (jobId: string, deplopymentId: number, commitHash: string, diff: string, CONFIG: string, githubToken: string, execToken: string)=>void)=>{
+export const startFixJobConsumer = async(onFixJob: (jobId: string, deplopymentId: number, commitHash: string, diff: string, CONFIG: string, execToken: string)=>Promise<void>)=>{
     const consumer = await getConsumer("fix-job-consumer");
     await consumer.subscribe({topic: TOPICS.FIX_JOB, fromBeginning: false})
     await consumer.run({
       eachMessage: async ({message}: EachMessagePayload) =>{
-        const {jobId, deploymentId, commitHash, diff, CONFIG, githubToken, execToken} = JSON.parse(message.value?.toString() || '{}')
-        if (jobId && deploymentId) onFixJob(jobId, deploymentId,  commitHash, diff, CONFIG, githubToken, execToken)
+        const {jobId, deploymentId, commitHash, diff, CONFIG, execToken} = JSON.parse(message.value?.toString() || '{}')
+        if (jobId && deploymentId) await  onFixJob(jobId, deploymentId,  commitHash, diff, CONFIG, execToken)
       }
     });
 }
 
-export const SandboxConfigConsumer = async (onSanboxConfig: (jobId: string, sandboxIP: string) => void) =>{
+export const SandboxConfigConsumer = async (onSanboxConfig: (jobId: string, sandboxIP: string) => Promise<void>) =>{
   const consumer = await getConsumer("sandbox-config")
   await consumer.subscribe({topic: TOPICS.SANDBOX_CONFIG, fromBeginning: false})
   await consumer.run({
     eachMessage: async({message}: EachMessagePayload) =>{
       const {jobId, sandboxIP} = JSON.parse(message.value?.toString() || '{}')
-      if(jobId && sandboxIP) onSanboxConfig(jobId, sandboxIP)
+      if(jobId && sandboxIP) await onSanboxConfig(jobId, sandboxIP)
     }
   })
 }

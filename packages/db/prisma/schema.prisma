@@ -48,6 +48,7 @@ model Fix {
   id               Int    @id   @default(autoincrement())
   deploymentId     Int
   jobId            String       @unique
+  status           FixStatus
   fixSummary       String
   commitHash       String
   linesChanged     String
@@ -68,4 +69,9 @@ enum Status{
   failed
   deployed
   built
+}
+
+enum FixStatus{
+  failed
+  passed
 }

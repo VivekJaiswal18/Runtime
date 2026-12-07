@@ -2,15 +2,41 @@ import { AIMessage, ToolMessage } from "@langchain/core/messages";
 import { GraphNode } from "@langchain/langgraph"
 import {toolsByName} from "../tools/tools"
 import {FixAgentState} from "../utils/state"
+import { RunnableConfig } from "@langchain/core/runnables";
+import { updateForInStatement } from "typescript/unstable/ast/factory";
+// import { config } from "process";
 
-export const toolNode: GraphNode<typeof FixAgentState> = async (state) =>{
+
+const parse = (s: string) => {
+    try{
+        return JSON.stringify(s);
+    }
+    catch{
+        return null;
+    }
+}
+const clip = (s: string, max = 6000) =>{
+    (s.length > max ? s.slice(0, max) + "\n ...[truncated. narrow your query]": s );
+}
+
+export const toolNode: GraphNode<typeof FixAgentState> = async (state, config) =>{
     const lastMessage = state.messages.at(-1);
 
     if(lastMessage == null || !AIMessage.isInstance(lastMessage)){
         return {messages: []}
     }
-
+    const toolConfig = {
+            ...config,
+                configurable:{
+                    ...config.configurable,
+                    buildLog: logs,
+                    // buildLog: state.buildLog,
+                    diff: state.diff
+                }
+        };
     const result: ToolMessage[] = []
+    let attempts = 0;
+    let verifiedDiff = "";
     let logs = state.buildLog;
 
     for(const toolCall of lastMessage.tool_calls ?? []){
@@ -23,7 +49,7 @@ export const toolNode: GraphNode<typeof FixAgentState> = async (state) =>{
     if(!tool){ 
         result.push(
             new ToolMessage({
-                content: `Error running the tool ${toolCall.name}`,
+                content: `Error running unkown tool ${toolCall.name}`,
                 tool_call_id: toolCallId
             })
         );
@@ -31,22 +57,36 @@ export const toolNode: GraphNode<typeof FixAgentState> = async (state) =>{
     }
 
     try{
-        const observation = await tool.invoke(toolCall.args) //
-        if(toolCall.name=="getLogs"){
+        // const toolConfig = {
+        //     ...config,
+        //         configurable:{
+        //             ...config.configurable,
+        //             buildLog: logs,
+        //             // buildLog: state.buildLog,
+        //             diff: state.diff
+        //         }
+        // };
+        const observation = await tool.invoke(toolCall.args, toolConfig)
+        // if(toolCall.name=="getLogs"){
             // result.push(
             //     new ToolMessage({
             //         content: String(observation),
             //         tool_call_id: toolCall.id
             //     })
             // )
-            logs = String(observation)
+        //     logs = String(observation)
+        // }
+        // result.push(
+        //     new ToolMessage({
+        //         content: String(observation),
+        //         tool_call_id: toolCallId
+        //     })
+        // )
+        if(toolCall.name === "testPatch"){
+            attempts += 1;
+            const res = parse(observation);
+            if(res?.buildPassed === true && typeof res.diff === "string") verifiedDiff = res.diff
         }
-        result.push(
-            new ToolMessage({
-                content: String(observation),
-                tool_call_id: toolCallId
-            })
-        )
     }
     catch(error){
         result.push(
@@ -59,4 +99,5 @@ export const toolNode: GraphNode<typeof FixAgentState> = async (state) =>{
     }
 
     return {messages: result, buildLog: logs}
+    // return {messages: result, ...(buildLog ? {logs} : {}), ...(verifiedDiff ? {verifiedDiff}: {})
 }

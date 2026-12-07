@@ -3,14 +3,14 @@ import { FixAgentState } from "../utils/state"
 import {HumanMessage} from "@langchain/core/messages"
 import {llmCall} from "../nodes/modelNode"
 import {toolNode} from "../nodes/toolNode"
-import { shouldContinue } from "../nodes/conditionalEdge"
+import { afterTools, shouldContinue } from "../nodes/conditionalEdge"
 
 export const agent = new StateGraph(FixAgentState)
     .addNode("llmCall", llmCall)
     .addNode("toolNode", toolNode)
     .addEdge(START, "llmCall")
     .addConditionalEdges("llmCall", shouldContinue, ["toolNode", END])
-    .addEdge("toolNode", "llmCall")
+    .addEdge("toolNode", afterTools, ["llmCall", END])
     .compile();
 
 
