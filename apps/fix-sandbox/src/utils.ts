@@ -80,9 +80,29 @@ export const applyFix = async(diff: string)=>{
 
 } 
 
-// export function testPatch(){
+export async function testPatch(edits: { path: string; oldText: string; newText: string }[]) {
+  await reset();
+  for (const e of edits) {
+    const file = await safePath(e.path);
+    const src = await fs.readFile(file, "utf8");
+    const n = src.split(e.oldText).length - 1;
+    if (n !== 1) {
+      await reset();
+      return { applied: false, error: n === 0
+        ? `oldText not found in ${e.path}. Re-read the file and copy the text exactly.`
+        : `oldText matches ${n} places in ${e.path}. Include more surrounding lines.` };
+    }
+    await fs.writeFile(file, src.replace(e.oldText, () => e.newText));
+  }
+  await runUntrustedAsync("git add -A");
+  const diff = (await runUntrustedAsync("git diff --cached --no-renames")).stdout;
+  const v = validatePatch(diff);
+  if (!v.ok) { await reset(); return { applied: false, error: v.reason }; }
 
-// }
+  const build = await runBuildAsUnprivileged({ reinstall: v.touchesDeps });
+  if (!build.ok) { await reset(); return { applied: true, buildPassed: false, phase: build.phase, logTail: build.log.slice(-3000) }; }
+  return { applied: true, buildPassed: true, diff, touchesDeps: v.touchesDeps };
+}
 
 // export async function getPatch(){
 //  const diff = (await runUntrustedAsync("git diff --binary")).stdout;
@@ -103,7 +123,8 @@ export async function getPatch() {
   for (const [status, file] of changed) {
     files[file] = status === "D" ? null : await fs.readFile(await safePath(file), "utf8");
   }
-  return { diff, files };
+  // return { diff, files };
+  return JSON.stringify({ diff, files });
 }
 
 //three runs of automatic llm trying to fix the issue iteratively then it stops if user wants to do that again it will redo the fix attempt but this time with all the context (of 3 tries) of the errors it solved and the build output(errors, logs, diff?, parts it fixed) so it performs better from the first attempt.
@@ -161,7 +182,7 @@ export async function setupWorkspace() {
     await fs.mkdir(dir, { recursive: true });
     await fs.chown(dir, 1001, 1001);
   }
-  const res = await fetch(process.env.SOURCE_URL!);
+  const res = await fetch(process.env.SOURCE_CHECKOUT_PRESIGNED_URL!);
   if (!res.ok || !res.body) throw new Error(`source download failed: ${res.status}`);
   await pipeline(Readable.fromWeb(res.body as any), createWriteStream("/work/source.tgz"));
 

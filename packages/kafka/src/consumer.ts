@@ -115,3 +115,14 @@ export const SandboxConfigConsumer = async (onSanboxConfig: (jobId: string, sand
     }
   })
 }
+
+export const stopSandboxConsumer = async(onStopSandbox: (jobId: string)=> Promise<void>) =>{
+  const consumer = await getConsumer("stop-sandbox")
+  await consumer.subscribe({topic: TOPICS.STOP_SANDBOX,  fromBeginning: false})
+  await consumer.run({
+    eachMessage: async({message}: EachMessagePayload)=>{
+      const {jobId} = JSON.parse(message.value?.toString() || "{}")
+      if(jobId) await onStopSandbox(jobId)
+    }
+  })
+}

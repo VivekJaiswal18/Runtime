@@ -2,7 +2,7 @@ import fs from "node:fs/promises"
 import express from "express"
 import cors from "cors"
 import {z} from "zod"
-import {applyFix, safePath, getPatch, runUntrustedArgs, setupWorkspace} from "./utils"
+import {applyFix, safePath, getPatch, runUntrustedArgs, setupWorkspace, testPatch} from "./utils"
 import { timingSafeEqual } from "node:crypto"
 
 const app = express()
@@ -57,6 +57,7 @@ app.post("/exec", async(req, res)=>{
             }
             case "applyFix": {
                 const result = await applyFix(exec.diff)
+                // const result = await testPatch(exec.diff)
                 return {result: result}
                 // return res.status(200).json({result: result})
             }
@@ -72,6 +73,9 @@ app.post("/exec", async(req, res)=>{
           return {result : result}
         //   return res.json({result : result})
             }
+            // case "testPatch": {
+            //     return await testPatch(exec.diff) //use oldtext newtext
+            // } //only usign applyFix for both applying and testing the fix patch
             case "getPatch": {
                 return await getPatch();
                 // return res.json({result: result})

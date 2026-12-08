@@ -10,7 +10,7 @@ export const agent = new StateGraph(FixAgentState)
     .addNode("toolNode", toolNode)
     .addEdge(START, "llmCall")
     .addConditionalEdges("llmCall", shouldContinue, ["toolNode", END])
-    .addEdge("toolNode", afterTools, ["llmCall", END])
+    .addConditionalEdges("toolNode", afterTools, ["llmCall", END])
     .compile();
 
 

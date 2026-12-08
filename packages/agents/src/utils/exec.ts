@@ -15,5 +15,6 @@ export const makeExec = (baseUrl: string, token: string) =>
         const body = await res.json()
         if(!res.ok) throw new Error(body.error ?? `sandbox error ${res.status}`)
 
-            return JSON.stringify(body) ?? ""
+        return body
+            // return JSON.stringify(body) ?? ""
 }

@@ -9,7 +9,7 @@ const handleSubmit = async (e: React.FormEvent) =>{
         return
         }
     try{
-        const response = await fetch(`${NEXT_PUBLIC_BACKEND_LB}/logout`, {
+        const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_LB}/logout`, {
         method: "POST",
         credentials: "include",
         headers: {

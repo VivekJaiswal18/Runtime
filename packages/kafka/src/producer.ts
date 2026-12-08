@@ -29,7 +29,7 @@ type FixJobPayload = {
 
 type SanboxConfigPayload = {
     jobId: string,
-    sandboxIP: string
+    sandboxIP: string,
 }
 const getProducer = async () => {
   if (producerInstance) return producerInstance;
@@ -83,10 +83,6 @@ export const publishFixJob = async ({jobId, deploymentId, commitHash, diff, CONF
   })
 }
 
-export const disconnectProducer = async () => {
-  if (producerInstance) await producerInstance.disconnect();
-};
-
 export const publishSanboxConfig = async ({jobId, sandboxIP}: SanboxConfigPayload) =>{
   const producer = await getProducer();
   await producer.send({
@@ -94,8 +90,25 @@ export const publishSanboxConfig = async ({jobId, sandboxIP}: SanboxConfigPayloa
     messages:[
       {
         key: jobId,
-        value: JSON.stringify(sandboxIP)
+        value: JSON.stringify({jobId, sandboxIP})
       }
     ]
   })
 }
+
+export const publishStopSandbox = async(jobId: string)=>{
+  const producer = await getProducer();
+  await producer.send({
+    topic: TOPICS.STOP_SANDBOX,
+    messages:[
+      {
+        key: jobId,
+        value: JSON.stringify({jobId})
+      }
+    ]
+  })
+}
+
+export const disconnectProducer = async () => {
+  if (producerInstance) await producerInstance.disconnect();
+};

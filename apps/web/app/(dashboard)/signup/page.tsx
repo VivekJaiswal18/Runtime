@@ -32,7 +32,7 @@ export default function SignupCard() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
       try{
-        const response = await fetch(`${NEXT_PUBLIC_BACKEND_LB}/signup`, {
+        const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_LB}/signup`, {
           method: "POST",
           credentials: "include",
           headers: {

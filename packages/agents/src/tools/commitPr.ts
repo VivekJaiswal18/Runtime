@@ -7,7 +7,7 @@ const commitPRSchema = z.object({
     // config: z.string(),
     // args: z.string()
 })
-const commitPR = tool(
+export const commitPR = tool(
     async(diff, config)=>{
         const {exec} = config!.configurable as {exec: (e: ExecRequest) => Promise<string>}
         return JSON.stringify(await exec({op:"commitPR"}))

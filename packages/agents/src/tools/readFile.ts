@@ -1,10 +1,14 @@
 import {tool} from "@langchain/core/tools"
-import { xid, z } from "zod"
+import { z } from "zod"
 
 const readFileSchema = z.object({
     path: z.string(),
     start: z.number().int().optional(),
     end: z.number().int().optional(),
+})
+
+export const grepSchema = z.object({
+    pattern: z.string().min(1).max(200)
 })
 
 export const ExecRequest = z.discriminatedUnion("op",[
@@ -25,7 +29,20 @@ export const readFile = tool(
         return exec({op: "readFile", ...args})
     },
         {
-            name: "ReadFile",
-            description: "Reads the file",
+            name: "readFile",
+            description: "Read a source file with line numbers (default first 200 lines). Always read the exact lines before editing them; never edit from memory.",
             schema: readFileSchema
 })
+
+
+export const grep = tool(
+  async ( args, config) =>{
+    const {exec} = config!.configurable as {exec: (r: ExecRequest)=> Promise<string>}
+    return exec({op: "grep", ...args})
+  },
+    { 
+        name: "grep", 
+        description: "Search tracked source files with an extended regex. Returns file:line:text.", 
+        schema: grepSchema,
+    },
+);

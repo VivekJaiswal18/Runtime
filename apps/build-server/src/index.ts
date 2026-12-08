@@ -1,5 +1,5 @@
-import {publishSanboxConfig, startBuildJobConsumer, startFixJobConsumer} from "@repo/kafka";
-import {DescribeTasksCommand, ECSClient, ECSManagedResources$, LaunchType, RunTaskCommand, waitUntilTasksRunning, type RunTaskCommandInput, type RunTaskCommandOutput} from "@aws-sdk/client-ecs";
+import {publishSanboxConfig, startBuildJobConsumer, startFixJobConsumer, stopSandboxConsumer} from "@repo/kafka";
+import {DescribeTasksCommand, ECSClient, ECSManagedResources$, LaunchType, RunTaskCommand, StopTaskCommand, waitUntilTasksRunning, type RunTaskCommandInput, type RunTaskCommandOutput} from "@aws-sdk/client-ecs";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { S3Client, PutObjectCommand, JournalTableConfigurationUpdates$, GetObjectAclCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import {prisma} from "@repo/db" 
@@ -12,6 +12,8 @@ const ecs = new ECSClient({
 const s3Client = new S3Client({
 region: process.env.S3_REGION!
 })
+
+ const taskArnbyId = new Map<string, string>();
 
 startBuildJobConsumer(async(jobId, repoUrl, branch)=>{
     const presignedUrl = await getPresignedUrlZip(jobId)
@@ -61,16 +63,16 @@ startBuildJobConsumer(async(jobId, repoUrl, branch)=>{
     }
 })
 let response: RunTaskCommandOutput;
-startFixJobConsumer(async(jobId, deploymentId, commitSha, diff, CONFIG)=>{
+startFixJobConsumer(async(jobId, deploymentId, commitSha, CONFIG)=>{
     const preSignedUrlCheckout = await getPresignedUrlCheckout(jobId);
     const presignedUrlFixedCommit = await getPresignedUrlFixedCommit(jobId);
     const execToken = getExecToken(jobId)
     // if(diff.ok) diff.text()
-    const buildLogs = await prisma.deployment.findUnique({
-        where:{
-            id: deploymentId
-        }
-    })
+    // const buildLogs = await prisma.deployment.findUnique({
+    //     where:{
+    //         id: deploymentId
+    //     }
+    // })
     response = await ecs.send(
     // const response = await ecs.send(
         new RunTaskCommand({
@@ -94,12 +96,8 @@ startFixJobConsumer(async(jobId, deploymentId, commitSha, diff, CONFIG)=>{
                             value: jobId,
                         },
                         {
-                            name: "CHECKOUT_PRESIGNED_URL",
+                            name: "SOURCE_CHECKOUT_PRESIGNED_URL",
                             value: preSignedUrlCheckout,
-                        },
-                        {
-                            name: "DIFF",
-                            value: diff,
                         },
                         {
                             name: "DEPLOYMENT_ID",
@@ -112,10 +110,6 @@ startFixJobConsumer(async(jobId, deploymentId, commitSha, diff, CONFIG)=>{
                         {
                             name: "COMMIT_SHA",
                             value: commitSha
-                        },
-                        {
-                            name: "BUILD_LOGS",
-                            value: buildLogs?.logs,
                         },
                         {
                             name: "CONFIG",
@@ -139,6 +133,7 @@ startFixJobConsumer(async(jobId, deploymentId, commitSha, diff, CONFIG)=>{
     // }
     const taskArn = response!.tasks?.[0]?.taskArn;
     if(!taskArn) throw new Error("ECS Task did not return ARN")
+    taskArnbyId.set(jobId, taskArn)
     
         await waitUntilTasksRunning(
             {client: ecs, maxWaitTime: 120},
@@ -161,6 +156,17 @@ startFixJobConsumer(async(jobId, deploymentId, commitSha, diff, CONFIG)=>{
     
         // const sandboxUrl = `http://${sandboxIP}:8080`;
         await publishSanboxConfig({jobId, sandboxIP})
+})
+
+stopSandboxConsumer(async(jobId)=>{
+    const taskArn = taskArnbyId.get(jobId);
+    if(!taskArn) console.error("ECS did not return task ARN")
+    await ecs.send(new StopTaskCommand({
+        cluster: process.env.CLUSTER!,
+        task: taskArn,
+        reason: `Quick-fix job ${jobId} finished`
+        }))
+        taskArnbyId.delete(jobId)
 })
 
 async function getPresignedUrlZip(jobId: string){

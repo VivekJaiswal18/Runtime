@@ -1,16 +1,21 @@
 import "dotenv/config";
 import express from "express";
 import { prisma } from "@repo/db";
-import {publishBuildJob, startAiConsumer, startDBLogConsumer, startLogStreamConsumer} from "@repo/kafka";
-import {v4} from "uuid";
+import {publishBuildJob, startAiConsumer, publishFixJob, SandboxConfigConsumer, publishStopSandbox} from "@repo/kafka";
+import {v4, validate} from "uuid";
 import {compare, hash} from "bcrypt";
-import {generateAccessToken, generateRefreshToken, chunkBuildLogs, generateSummary, indexDeploymentLogsSummary} from "./utils.ts";
+import {generateAccessToken, generateRefreshToken, chunkBuildLogs, generateSummary, indexDeploymentLogsSummary, getExecToken, waitHealthy, failFix} from "./utils.ts";
 import {authenticate,  AuthReq} from "./middlewares/auth.middleware.ts";
 import cors from "cors";
 import cookieParser from "cookie-parser"
 import test from "./deploy/deploy.ts";
-import {indexDeploymentLogs}  from "./utils.ts"
-
+import {indexDeploymentLogs, validatePatch}  from "./utils.ts"
+import {HumanMessage} from "@langchain/core/messages"
+import {ExecRequest} from "@repo/agents"
+import { base64url } from "zod";
+import {makeExec, agent} from "@repo/agents"
+import crypto, { randomUUID } from "node:crypto"
+import { diff } from "node:util";
 
 const app = express(); 
 app.use(cookieParser());
@@ -24,15 +29,29 @@ app.use(express.json());
 // startLogStreamConsumer(async (jobId, log)=>{
     
 // })
-
-startAiConsumer(async (jobId, logs)=>{
+//v1 saving build logs in db v2 - save in object store and summary in db
+startAiConsumer(async (jobId, logs, status)=>{
     try{
         console.log(`jobId ${jobId}, logs ${logs} reached backend`)
         const logText = Array.isArray(logs) ? logs.join("\n") : logs;
+        // if(build_status == true){
         const deployment = await prisma.deployment.update({
         where: {id: Number(jobId)},
-        data: {logs: logText}
-    })
+        data: {
+            logs: logText,
+            // status: status
+        }
+        })
+        // }
+        // else{
+        //   const deployment = await prisma.deployment.update({
+        // where: {id: Number(jobId)},
+        // data: {
+        //     logs: logText,
+        //     status: "failed"
+        // }
+        // })  
+        // }
     const response = await indexDeploymentLogs(jobId, logs)
     const summary = await generateSummary(logs)
     console.log("summary from backend", summary)
@@ -44,12 +63,72 @@ startAiConsumer(async (jobId, logs)=>{
 }
 catch(error){
     console.log("Error in aiConsumer", error)
+    throw error;
     }
 })
 
-// startDBLogConsumer(async (jobId, logs)=>{
-    
-//     })
+SandboxConfigConsumer(async (jobId, sandboxIP)=>{ //taskARN
+    const url = `http://${sandboxIP}:8080`
+    let fixId: number | undefined = undefined;
+    const execToken = getExecToken(jobId)
+    try{
+        await waitHealthy(url, execToken)
+        const exec = makeExec(url, execToken)
+        const fix = await prisma.fix.findFirst({
+            where: {
+                jobId: jobId
+            }
+        })
+        if(!fix) throw new Error("Fix attemot not found")
+        fixId = fix.id
+    const fixAttempt = await agent.invoke({
+        deployment_id: fix.deploymentId,
+        buildLog: fix.BuildLogs,
+        diff: fix.gitDiff,
+        issueFile: "",
+        fixingPlan: "",
+        summary: fix.buildSummary,
+        messages: [(new HumanMessage(`Summary: ${fix.buildSummary}\nLog tail:\n${fix.BuildLogs.split("\n").slice(-200).join("\n")}`))],
+        // messages: [new HumanMessage(`Parsed errors: ${JSON.stringify(d.parsedErrors)}\nSummary: ${buildLog.summary}\nLog tail:\n${buildLog.logs.split("\n").slice(-200).join("\n")}`,
+    },
+    {
+        configurable: {exec}, recursionLimit: 40,
+    }
+)
+
+    if(!fixAttempt.verifiedDiff){
+        const reason = String(fixAttempt.messages.at(-1)?.content ?? "no verified fix recieved")
+        await failFix(jobId, reason);
+        return;
+    }
+
+    const {diff, files} = JSON.parse(await exec({op: "getPatch"}))
+    // const {diff, files} = await exec({op: "getPatch"})
+    const valid = validatePatch(diff)
+        if(!valid.ok){
+        await failFix(jobId, valid.reason)
+        return
+        }
+
+        await prisma.fix.update({
+            where: {
+                id: fix.id,
+            },
+            data:{
+                status: "passed",
+                fixSummary: String(fixAttempt.messages.at(-1)?.content ?? "").slice(0, 2000),
+                fixDiff: diff
+            }
+        })
+}
+catch(error){
+    if (fixId !== undefined) await failFix(jobId, String(error).slice(0, 2000))
+    else console.error("Fix consumer failed before fix row loaded", error)
+}
+finally{
+    publishStopSandbox(jobId)
+}
+})
 
 app.post("/signup", async (req, res)=>{
     try {
@@ -127,7 +206,7 @@ app.post("/deploy", authenticate, async (req, res)=>{
     const {user} = req as AuthReq;
     const {repoUrl, branch, name} = req.body;
     try{
-        const job = await prisma.project.create({
+        const project = await prisma.project.create({
             
             data:  {
             userId: user.id,
@@ -138,7 +217,7 @@ app.post("/deploy", authenticate, async (req, res)=>{
 
     const deployment = await prisma.deployment.create({
         data: {
-            projectId: job.id,
+            projectId: project.id,
             deploymentUrl: "",
             status: "queued",
             logs: "",
@@ -159,6 +238,88 @@ app.post("/deploy", authenticate, async (req, res)=>{
 }
 catch(error){
     res.status(501).json(`Error queuing your project ${name} with error - ${error}`)
+    }
+});
+
+app.post("/deployments/:deploymentId/quick-fix", authenticate, async(req, res) =>{
+    const deploymentId = Number(req.params.deploymentId);
+    // if (!Number.isInteger(deploymentId) || deploymentId <= 0) return res.status(400).json({error: "Invalid deploymentId"})
+    try{
+    // const deploymentId = req.params.deploymentId as string;
+    const githubToken = req.cookies.githubToken; //handle accessToken server side and not store it in cookies
+    // const jobId = Math.random().toString(36).substring(2, 10);
+    const jobId = randomUUID();
+    // const fixContext = await getFixContext(deploymentId);
+    // if(!deploymentId) throw new Error("No deploymentId provided")
+    const buildLog = await prisma.deployment.findFirst({
+        where:{
+            id: deploymentId
+        },
+        select:{
+            logs: true,
+            summary: true,
+            commitHash: true
+        }
+    })
+    if (!buildLog) return res.status(404).json({error: "Deployment not found"})
+    // const result = await runQuickFix(deploymentId, buildLog.commitHash)//enqueue and return 202 and update will show from SSE as it is a long runnning task
+    // const commitHash = result.commitHash
+    // const publishFix = {jobId, deploymentId, commitHash}
+    const gitDiff = await fetch(`https://api.github.com/repos/{owner}/{repo}/compare/{baseSha}...{failedSha}`, {
+        method: "GET",
+       headers: {
+           Accept: "application/vnd.github.diff",
+           Authorization: `Bearer ${githubToken}`,
+           "X-GitHub-Api-Version": "2026-03-10",
+           "User-Agent": "runtime"
+       }
+    })
+    if(!gitDiff.ok) return res.status(404).json({error: "Git diff missing"})
+    const diffText = await gitDiff.text()
+    // Large strings in state get persisted if you add a checkpointer later. That’s fine for now. If it becomes a problem, store log and diff in the workspace as files and have the tools read from disk, which matches the sandbox design.
+
+
+    interface BuildConfig {
+        rootDirectory: string;                 
+        installCommand: string;               
+        buildCommand: string;                  
+        env: Record<string, string>;           
+    }
+    const CONFIG: BuildConfig = JSON.parse(process.env.BUILD_CONFIG!);
+    // const execToken = crypto.randomBytes(32).toString("hex")
+    const execToken = getExecToken(jobId)
+    const fix = await prisma.fix.create({
+        data:{
+            jobId: jobId,
+            deploymentId: deploymentId,
+            commitHash: buildLog.commitHash,
+            BuildLogs: buildLog.logs,
+            status: "queued",
+            fixSummary: "",
+            linesChanged: "",
+            fixDiff: "",
+            buildSummary: buildLog.summary,
+            gitDiff: diffText
+        }
+    })
+    if(!fix) return res.status(429).json({error: "quick fix not started due to db error"})
+    const publishFix = {
+        jobId, 
+        deploymentId: deploymentId, 
+        commitHash: buildLog.commitHash, 
+        diff: diffText, 
+        CONFIG: JSON.stringify(CONFIG), 
+        execToken
+        // githubToken, 
+    }
+
+    await publishFixJob(publishFix)
+
+    res.status(202).json({status: "Quick Fix is started"})
+    } //here if there is no params then also it will give the same error as if the quick fix failed
+    catch(error){
+        // res.status(501).json(`Failed to resolve error for deployment ${deploymentId}`)
+        res.status(501).json(`Failed to start quick-fix for deployment ${deploymentId}`)
     }
 });
 

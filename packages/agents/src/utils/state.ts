@@ -9,7 +9,8 @@ export const FixAgentState = new StateSchema({
     issueFile: z.string(),
     fixingPlan: z.string(),
     summary: z.string(),
-
+    verifiedDiff: z.string().default(""),
+    attempts: new ReducedValue(z.number().default(0), {reducer: (x, y)=> x + y}),
     llmCalls: new ReducedValue(
         z.number().default(0),
         {reducer: (x, y)=> x + y}
