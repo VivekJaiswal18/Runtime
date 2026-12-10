@@ -2,7 +2,7 @@ import fs from "node:fs/promises"
 import express from "express"
 import cors from "cors"
 import {z} from "zod"
-import {applyFix, safePath, getPatch, runUntrustedArgs, setupWorkspace, testPatch} from "./utils"
+import {applyFix, safePath, getPatch, runUntrustedArgs, setupWorkspace, testPatch, killSandboxProcs} from "./utils"
 import { timingSafeEqual } from "node:crypto"
 
 const app = express()
@@ -87,6 +87,9 @@ app.post("/exec", async(req, res)=>{
     }
     catch(error){
         return res.status(500).json({error: `Error in performing operation inside the sandbox. ${error}`})
+    }
+    finally{
+        await killSandboxProcs()
     }
 })
 

@@ -5,6 +5,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "module": "commonjs",
+  "type": "commonjs",
   "scripts": {
     "build": "tsc -b",
     "dev": "pnpm build && node dist/index.js"
@@ -18,6 +19,7 @@
     "@types/node": "^22.15.3",
     "cors": "^2.8.6",
     "express": "^5.2.1",
+    "tsup": "^9.0.0",
     "typescript": "^7.0.2",
     "zod": "^4.4.3"
   }

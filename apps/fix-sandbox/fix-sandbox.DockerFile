@@ -1,4 +1,4 @@
-# ---------- build ----------
+# build
 FROM node:22-bookworm-slim AS build
 RUN corepack enable
 WORKDIR /repo
@@ -6,7 +6,7 @@ COPY . .
 RUN pnpm install --frozen-lockfile --filter fix-sandbox...
 RUN pnpm --filter fix-sandbox build
 
-# ---------- runtime ----------
+# runtime
 FROM node:22-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git ca-certificates python3 make g++ procps \

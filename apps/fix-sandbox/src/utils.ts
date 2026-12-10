@@ -1,9 +1,10 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs/promises" 
 import path from "node:path"
 import { createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
+import { promisify } from "node:util";
 
 const DENY = [/^\.git(\/|$)/, /^\.github\//, /(^|\/)\.env(\.|$)/, /(^|\/)\.npmrc$/, /(^|\/)Dockerfile/i, /^\.husky\//];
 const DEP_FILES = [/(^|\/)package\.json$/, /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$/];
@@ -69,7 +70,8 @@ export const applyFix = async(diff: string)=>{
 
   await reset();
 
-  await fs.writeFile("/work/candidate.diff", diff);  
+  // await fs.writeFile("/work/candidate.diff", diff);  
+  await writeAsSandbox("/work/candidate.diff", diff);  
   const check = await runUntrustedAsync("git apply --check /work/candidate.diff");
   if (check.code !== 0) return { applied: false, error: check.stderr.slice(0, 1500) };
   const apply = await runUntrustedAsync("git apply /work/candidate.diff");
@@ -84,7 +86,8 @@ export async function testPatch(edits: { path: string; oldText: string; newText:
   await reset();
   for (const e of edits) {
     const file = await safePath(e.path);
-    const src = await fs.readFile(file, "utf8");
+    // const src = await fs.readFile(file, "utf8");
+    const src =  await readAsSandbox(file);
     const n = src.split(e.oldText).length - 1;
     if (n !== 1) {
       await reset();
@@ -92,7 +95,8 @@ export async function testPatch(edits: { path: string; oldText: string; newText:
         ? `oldText not found in ${e.path}. Re-read the file and copy the text exactly.`
         : `oldText matches ${n} places in ${e.path}. Include more surrounding lines.` };
     }
-    await fs.writeFile(file, src.replace(e.oldText, () => e.newText));
+    // await fs.writeFile(file, src.replace(e.oldText, () => e.newText));
+    await writeAsSandbox(file, src.replace(e.oldText, () => e.newText));
   }
   await runUntrustedAsync("git add -A");
   const diff = (await runUntrustedAsync("git diff --cached --no-renames")).stdout;
@@ -121,7 +125,8 @@ export async function getPatch() {
 
   const files: Record<string, string | null> = {};            // null = deleted
   for (const [status, file] of changed) {
-    files[file] = status === "D" ? null : await fs.readFile(await safePath(file), "utf8");
+    // files[file] = status === "D" ? null : await fs.readFile(await safePath(file), "utf8");
+    files[file] = status === "D" ? null : await readAsSandbox(await safePath(file));
   }
   // return { diff, files };
   return JSON.stringify({ diff, files });
@@ -202,3 +207,21 @@ export async function setupWorkspace() {
   });
   if (install.code !== 0) throw new Error(`install failed: ${install.stderr.slice(-500)}`);
 }
+
+export async function readAsSandbox(file: string, maxBytes = 1_000_000) {
+  const r = await runUntrustedArgs("head", ["-c", String(maxBytes), "--", file], { maxBytes: maxBytes + 1024 });
+  if (r.code !== 0) throw new Error(r.stderr.slice(0, 300));
+  return r.stdout;
+}
+
+export async function writeAsSandbox(file: string, content: string) {
+  const tmp = `/work/tmp-${process.pid}-${Date.now()}`;     
+  await fs.writeFile(tmp, content, { mode: 0o644 });
+  try {
+    const r = await runUntrustedArgs("cp", ["--", tmp, file]); 
+    if (r.code !== 0) throw new Error(r.stderr.slice(0, 300));
+  } finally { await fs.rm(tmp, { force: true }); }
+}
+
+const execFileP = promisify(execFile)
+export const killSandboxProcs = () => execFileP("pkill", ["-KILL", "-u", "1001"]).catch(() => {});
