@@ -13,8 +13,9 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@repo/kafka": "workspace:*",
     "@types/node": "^22.15.3",
     "typescript": "^7.0.2",
-    "@repo/kafka":"workspace:*"
+    "zod": "^4.4.3"
   }
 }
